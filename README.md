@@ -12,4 +12,23 @@ A single-page tool for making round pin-badge prints. Design badges (place, scal
 - **Save project** writes every design (images embedded), print quantities and badge/sheet settings to a `.json` file; **Open project…** loads one back, replacing the current project or adding its designs. Use this to back up work or move it between browsers.
 - Print the PDF at 100% / Actual size, not "Fit to page". Check the 50 mm scale bar.
 
-The whole app is `index.html`. Pushing to `main` deploys it to GitHub Pages via `.github/workflows/pages.yml`.
+## Code layout
+
+Plain HTML, CSS and JavaScript with no build step. The scripts are classic `<script>` files that share one global scope and load in this order (see the bottom of `index.html`):
+
+| File | What it does |
+| --- | --- |
+| `js/core.js` | helpers, saved settings, IndexedDB storage, undo/redo |
+| `js/model.js` | designs and layers (image/text/shape), colour key, background fills |
+| `js/render.js` | drawing a badge: background, then each layer with its opacity and blend mode |
+| `js/editor.js` | the editor canvas: drag, zoom, rotate, anchor and snapping, touch modes |
+| `js/controls.js` | the image, colour and background panels |
+| `js/images.js` | adding images (file, drop, paste) and the design list |
+| `js/sheet.js` | badge size, sheet packing, print preview and PDF export |
+| `js/preview3d.js` | the 3D preview (three.js, loaded on first use) |
+| `js/text.js` | text layers, auto-fit and curved text, badge data grid, directives, warnings, fonts |
+| `js/shapes.js` | opacity/blend controls and shape layers |
+| `js/project.js` | saving and opening project files |
+| `js/app.js` | tabs, first-run examples, start-up |
+
+Formatting is Prettier (`.prettierrc.json`). Pushing to `main` deploys the site to GitHub Pages via `.github/workflows/pages.yml`.
