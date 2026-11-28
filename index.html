@@ -289,6 +289,7 @@ hr{border:0;border-top:1px solid var(--line);margin:0;width:100%}
       </div>
       </div>
       <div id="textProps" class="txfields">
+        <div class="row"><button class="btn sm" id="txCopyStyle" title="Copy this layer's font, colours, outline, spacing, alignment and size limits">Copy style</button><button class="btn sm" id="txPasteStyle">Paste style</button><span class="spec" id="txStyleMsg" role="status"></span></div>
         <label class="f full">Text<input type="text" id="txTpl" spellcheck="false" autocomplete="off"></label>
         <p class="hint" style="text-align:left;margin:-6px 0 0">Type fixed text, or use <code>{Column}</code> to pull each badge's value from Badge data below. <code>~</code> non-breaking space, <code>|</code> new line.</p>
         <div class="fields">
@@ -1342,11 +1343,24 @@ function addTextLayer(mode){const D=sel();if(!D)return;const dt=D.data,used=new 
   if(!col){col=dt.cols.length?uniqueCol(dt,mode==='arc'?'Ring':'Text'):(mode==='arc'?'Ring':'Name');dt.cols.push(col);dt.rows.forEach(r=>{if(!isDirRow(r))r[dt.cols.length-1]=''})}
   const ci=dt.cols.indexOf(col),sample=mode==='arc'?'CURVED TEXT ALONG THE EDGE':'Your Name';
   if(!dt.rows.some(r=>!isDirRow(r)))dt.rows.push(dt.cols.map((c,j)=>j===ci?sample:''));
-  const L=newTextLayer(mode,uniqueName(D,mode==='arc'?'Curved text':'Text'),`{${col}}`);layersOf(D).push(L);D.cur=L.id;gridSig='';changed();if(S.tab==='sheet')renderSheet()}
+  const L=newTextLayer(mode,uniqueName(D,mode==='arc'?'Curved text':'Text'),`{${col}}`);giveStyle(L,curText()?takeStyle(curText()):lastTextStyle);layersOf(D).push(L);D.cur=L.id;gridSig='';changed();if(S.tab==='sheet')renderSheet()}
 const uniqueCol=(dt,base)=>{const have=new Set(dt.cols.map(c=>c.trim().toLowerCase()));if(!have.has(base.toLowerCase()))return base;let i=2;while(have.has(`${base} ${i}`.toLowerCase()))i++;return`${base} ${i}`};
 $('#addTextLayer').onclick=()=>addTextLayer('box');
 $('#addArcLayer').onclick=()=>addTextLayer('arc');
 $('#addImgLayer').onclick=()=>{if(!sel())return;fileTarget='layer';$('#file').click()};
+
+/* ----- text styles: copy/paste between layers, and new layers start from the last text layer you had selected ----- */
+const STYLE_KEYS=['font','weight','style','color','outW','outC','align','valign','minPt','maxPt','warnPt','margin','keep'];
+const MODE_KEYS={box:['lineH'],arc:['track']};   // only meaningful for one kind of text, so only carried between the same kind
+function takeStyle(L){const st={mode:L.mode};for(const k of[...STYLE_KEYS,...MODE_KEYS[L.mode]])st[k]=L[k];return st}
+function giveStyle(L,st){if(!st)return;for(const k of STYLE_KEYS)if(st[k]!==undefined)L[k]=st[k];if(st.mode===L.mode)for(const k of MODE_KEYS[L.mode])if(st[k]!==undefined)L[k]=st[k]}
+let styleClip=null,lastTextStyle=null;try{styleClip=JSON.parse(localStorage.getItem('bp.textStyle')||'null')}catch(e){}
+let styleMsgT=0;const styleMsg=t=>{const m=$('#txStyleMsg');m.textContent=t;clearTimeout(styleMsgT);styleMsgT=setTimeout(()=>{m.textContent=''},2200)};
+$('#txCopyStyle').onclick=()=>{const L=curText();if(!L)return;styleClip=takeStyle(L);try{localStorage.setItem('bp.textStyle',JSON.stringify(styleClip))}catch(e){}
+  syncStyleButtons();styleMsg('Style copied')};
+$('#txPasteStyle').onclick=()=>{if(!styleClip)return;textEdit(L=>giveStyle(L,styleClip));styleMsg('Style pasted')};
+function syncStyleButtons(){const p=$('#txPasteStyle');p.disabled=!styleClip||!curText();
+  p.title=styleClip?`Paste ${styleClip.font} ${styleClip.weight}${styleClip.style==='italic'?' italic':''}, ${styleClip.color}${styleClip.outW>0?` with a ${styleClip.outW}% outline`:''}`:'Copy a text layer\'s style first'}
 
 /* ----- text layer properties ----- */
 colourField($('#txColor'));colourField($('#txOutC'));
@@ -1374,7 +1388,7 @@ $('#txBoxCentre').onclick=()=>textEdit(L=>{L.box.x=0;L.box.y=0});
 $('#txBoxFace').onclick=()=>textEdit(L=>{const r=S.visible/2-(+L.margin||0),y=Math.abs(L.box.y),h=Math.min(L.box.h,2*(r-y)-.5);   // widest box of this height with its corners on the face
   L.box.h=Math.max(1,Math.round(h*2)/2);const far=y+L.box.h/2;L.box.w=Math.max(1,Math.floor(2*Math.sqrt(Math.max(0,r*r-far*far))*2)/2);L.box.x=0});
 $('#txArcFace').onclick=()=>textEdit(L=>{L.arc.rOut=Math.round((S.visible/2-(+L.margin||0))*4)/4});
-function syncTextProps(L){
+function syncTextProps(L){lastTextStyle=takeStyle(L);syncStyleButtons();
   setIdle($('#txTpl'),L.tpl);setIdle($('#txFont'),L.font);$('#txWeight').value=L.weight;$('#txStyle').value=L.style;
   setIdle($('#txColor'),L.color);setIdle($('#txOutC'),L.outC);$('#txOutCWrap').hidden=!(L.outW>0);
   const arc=L.mode==='arc';$('#txBoxProps').hidden=arc;$('#txArcProps').hidden=!arc;$('#txLineHWrap').hidden=arc;$('#txTrackWrap').hidden=!arc;
