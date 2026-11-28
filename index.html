@@ -365,10 +365,10 @@ hr{border:0;border-top:1px solid var(--line);margin:0;width:100%}
           <button class="btn sm danger" id="dataClear">Clear data</button>
         </div>
       </div>
-      <p class="hint" style="text-align:left;margin:0">One row per badge. Text layers pull values with <code>{Column}</code>. Paste straight from a spreadsheet into any cell. A row starting with <code>@</code> is a directive for the rows below it:
+      <p class="hint" style="text-align:left;margin:0">One row per badge. Text layers pull values with <code>{Column}</code>. Paste straight from a spreadsheet into any cell, or use Edit as text to type CSV (put quotes round a cell that contains a comma). A row starting with <code>@</code> is a directive for the rows below it:
         <code>@font Bebas Neue</code>, <code>@weight 700</code>, <code>@italic</code>/<code>@upright</code>, <code>@color #c00</code>, <code>@copies 3</code>, <code>@reset</code>. Target one text layer with its name, e.g. <code>@Ring.font Lobster</code>.</p>
       <div class="gridwrap" id="gridWrap"><table class="dgrid" id="dgrid"></table></div>
-      <textarea id="dataText" rows="12" spellcheck="false" wrap="off" hidden aria-label="Badge data as tab- or comma-separated text, first line is the column names"></textarea>
+      <textarea id="dataText" rows="12" spellcheck="false" wrap="off" hidden aria-label="Badge data as comma-separated text (CSV), first line is the column names" placeholder="Name,Role&#10;Alex Smith,Captain&#10;&quot;Lee, Jordan&quot;,Crew&#10;@font,Bebas Neue"></textarea>
       <div class="txwarn" id="dataWarn" role="status"></div>
     </div>
   </section>
@@ -1412,7 +1412,7 @@ function syncData(D){const dt=D.data,panel=$('#dataPanel');
   const issues=new Map();let bad=0;for(const e of es){const iss=entryIssues(D,e);if(iss.length){bad++;issues.set(e.row,iss)}}
   const pe=previewEntry(D),badges=es.reduce((a,e)=>a+e.copies,0);
   $('#dataSum').textContent=!tl.length?'Add a text layer to use data':rowsOn?`Row ${pe.row+1}: badge ${pe.index+1} of ${es.length}${badges!==es.length?` (${badges} with copies)`:''}`:'No rows yet: text layers show their {Column} names';
-  if(dataTextMode){setIdle($('#dataText'),[dt.cols,...dt.rows].map(r=>r.map(c=>String(c??'').replace(/\t/g,' ')).join('\t')).join('\n'))}
+  if(dataTextMode){setIdle($('#dataText'),[dt.cols,...dt.rows].map(r=>r.map(csvCell).join(',')).join('\n'))}
   else{const sig=D.id+'|'+dt.cols.length+'|'+dt.rows.length;
     if(sig!==gridSig){gridSig=sig;buildGrid(D)}
     const tb=$('#dgrid');tb.querySelectorAll('thead input').forEach((inp,j)=>setIdle(inp,dt.cols[j]??''));
@@ -1455,20 +1455,27 @@ $('#dgrid').addEventListener('keydown',e=>{const inp=e.target;if(inp.tagName!=='
   const go=rr=>{const el=document.getElementById(rr<0?`dh-${c}`:`dc-${rr}-${c}`);if(el){el.focus();el.select()}return!!el};
   if(e.key==='Enter'||e.key==='ArrowDown'){e.preventDefault();if(!go(r+1)&&e.key==='Enter'&&r>=0){dataEdit(dt=>{dt.rows.push([])},true);setTimeout(()=>go(r+1))}}
   else if(e.key==='ArrowUp'){e.preventDefault();go(r-1)}});
-function parseTable(text){const t=text.replace(/\r\n?/g,'\n').replace(/\n$/,'');if(!t)return[];
-  const delim=t.includes('\t')?'\t':(/,/.test(t)&&!/\t/.test(t)?',':null);if(!delim)return t.split('\n').map(l=>[l]);
-  const rows=[];let row=[],cell='',q=false;   // quoted cells ("a, b" / "say ""hi""") as Excel and Sheets write them
+/* text mode is CSV: a cell is quoted only when it holds a comma, a quote, a line break or edge spaces */
+const csvCell=c=>{const v=String(c??'');return/[",\n\r]|^\s|\s$/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+/* quoted cells ("a, b" and "say ""hi""") as Excel and Sheets write them. Spreadsheet pastes are tab-separated */
+function parseTable(text,force){const t=text.replace(/\r\n?/g,'\n').replace(/\n$/,'');if(!t)return[];
+  const delim=force||(t.includes('\t')?'\t':(/,/.test(t)?',':null));if(!delim)return t.split('\n').map(l=>[l]);
+  const fin=(c,qd)=>delim===','&&!qd?c.trim():c;   // typed CSV: "Name, Role" means "Role"; a quoted cell keeps its spaces
+  const rows=[];let row=[],cell='',q=false,quoted=false;
   for(let i=0;i<t.length;i++){const ch=t[i];
     if(q){if(ch==='"'){if(t[i+1]==='"'){cell+='"';i++}else q=false}else cell+=ch==='\n'?' ':ch;continue}
-    if(ch==='"'&&cell==='')q=true;else if(ch===delim){row.push(cell);cell=''}else if(ch==='\n'){row.push(cell);rows.push(row);row=[];cell=''}else cell+=ch}
-  row.push(cell);rows.push(row);return rows}
+    if(ch==='"'&&!quoted&&cell.trim()===''){q=true;quoted=true;cell=''}
+    else if(ch===delim){row.push(fin(cell,quoted));cell='';quoted=false}
+    else if(ch==='\n'){row.push(fin(cell,quoted));rows.push(row);row=[];cell='';quoted=false}
+    else cell+=ch}
+  row.push(fin(cell,quoted));rows.push(row);return rows}
 $('#dgrid').addEventListener('paste',e=>{const inp=e.target;if(inp.tagName!=='INPUT')return;const text=e.clipboardData?.getData('text/plain')||'';
   if(!/[\t\n]/.test(text.replace(/\n$/,'')))return;e.preventDefault();const tbl=parseTable(text),r0=+inp.dataset.r,c0=+inp.dataset.c;
   dataEdit(dt=>{let rows=tbl,start=r0;
     if(r0<0){tbl[0].forEach((h,j)=>{dt.cols[c0+j]=h.trim()});rows=tbl.slice(1);start=0}   // pasted onto the header: first line names the columns
     const width=Math.max(...rows.map(r=>r.length),0);while(dt.cols.length<c0+width)dt.cols.push(uniqueCol(dt,'Column'));
     rows.forEach((r,i)=>{const row=rowAt(dt,start+i);r.forEach((v,j)=>{row[c0+j]=v})})},true)});
-$('#dataText').addEventListener('input',e=>dataEdit(dt=>{const tbl=parseTable(e.target.value);dt.cols=(tbl[0]||[]).map(c=>c.trim());dt.rows=tbl.slice(1)},false));
+$('#dataText').addEventListener('input',e=>dataEdit(dt=>{const tbl=parseTable(e.target.value,',');dt.cols=(tbl[0]||[]).map(c=>c.trim());dt.rows=tbl.slice(1)},false));
 $('#dataMode').onclick=()=>{dataTextMode=!dataTextMode;gridSig='';const d=sel();if(d)syncData(d)};
 $('#dataAddRow').onclick=()=>{dataEdit(dt=>{if(!dt.cols.length)dt.cols.push('Name');dt.rows.push([])},true);const d=sel();setTimeout(()=>{const el=document.getElementById(`dc-${d.data.rows.length-1}-0`);if(el)el.focus()})};
 $('#dataAddCol').onclick=()=>{dataEdit(dt=>{dt.cols.push(uniqueCol(dt,'Column'))},true);const d=sel();setTimeout(()=>{const el=document.getElementById(`dh-${d.data.cols.length-1}`);if(el){el.focus();el.select()}})};
